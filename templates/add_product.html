@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Add Product - SmartShop</title>
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+
+<body>
+
+<div class="container">
+
+    <h1>Add New Product</h1>
+
+    <form method="POST">
+
+        <label>Product Name</label>
+        <input type="text"
+               name="name"
+               required>
+
+        <label>Category</label>
+        <input type="text"
+               name="category"
+               required>
+
+        <label>Purchase Price</label>
+        <input type="number"
+               name="purchase_price"
+               step="0.01"
+               min="0"
+               required>
+
+        <label>Selling Price</label>
+        <input type="number"
+               name="selling_price"
+               step="0.01"
+               min="0"
+               required>
+
+        <label>Quantity</label>
+        <input type="number"
+               name="quantity"
+               min="0"
+               required>
+
+        <label>Minimum Stock</label>
+        <input type="number"
+               name="minimum_stock"
+               min="0"
+               value="5"
+               required>
+
+        <label>Expiry Date</label>
+        <input type="date"
+               name="expiry_date">
+
+        <br><br>
+
+        <button type="submit">
+            Add Product
+        </button>
+
+        <a href="{{ url_for('inventory') }}">
+            Cancel
+        </a>
+
+    </form>
+
+</div>
+
+</body>
+</html>

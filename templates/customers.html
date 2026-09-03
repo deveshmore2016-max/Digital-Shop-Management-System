@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Customers - SmartShop</title>
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+
+<body>
+
+<div class="layout">
+
+    <!-- Sidebar -->
+    <aside class="sidebar">
+
+        <h2>SmartShop</h2>
+
+        <nav>
+            <a href="{{ url_for('dashboard') }}">Dashboard</a>
+            <a href="{{ url_for('inventory') }}">Inventory</a>
+            <a href="{{ url_for('billing') }}">Billing</a>
+            <a href="{{ url_for('bill_history') }}">Bill History</a>
+            <a href="{{ url_for('customers') }}" class="active">
+                Customers
+            </a>
+            <a href="{{ url_for('logout') }}">Logout</a>
+        </nav>
+
+    </aside>
+
+
+    <!-- Main Content -->
+    <main class="main-content">
+
+        <div class="page-header">
+
+            <div>
+                <h1>Customers</h1>
+                <p>Manage your shop customers</p>
+            </div>
+
+            <a href="{{ url_for('add_customer') }}"
+               class="btn btn-primary">
+                + Add Customer
+            </a>
+
+        </div>
+
+
+        <!-- Search -->
+        <div class="form-card">
+
+            <form method="GET"
+                  action="{{ url_for('customers') }}"
+                  class="search-form">
+
+                <input
+                    type="text"
+                    name="search"
+                    placeholder="Search by name, phone or email"
+                    value="{{ search }}"
+                >
+
+                <button type="submit"
+                        class="btn btn-primary">
+                    Search
+                </button>
+
+                <a href="{{ url_for('customers') }}"
+                   class="btn btn-secondary">
+                    Clear
+                </a>
+
+            </form>
+
+        </div>
+
+
+        <!-- Customer Table -->
+        <div class="table-card">
+
+            <h2>Customer List</h2>
+
+            {% if customers %}
+
+            <div class="table-container">
+
+                <table>
+
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Name</th>
+                            <th>Phone</th>
+                            <th>Email</th>
+                            <th>Address</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+
+                    {% for customer in customers %}
+
+                        <tr>
+
+                            <td>{{ customer["id"] }}</td>
+
+                            <td>
+                                {{ customer["name"] }}
+                            </td>
+
+                            <td>
+                                {{ customer["phone"] or "-" }}
+                            </td>
+
+                            <td>
+                                {{ customer["email"] or "-" }}
+                            </td>
+
+                            <td>
+                                {{ customer["address"] or "-" }}
+                            </td>
+
+                            <td class="action-buttons">
+
+    <a
+        href="{{ url_for(
+            'customer_history',
+            customer_id=customer['id']
+        ) }}"
+        class="btn btn-small">
+        History
+    </a>
+
+    <a
+        href="{{ url_for(
+            'edit_customer',
+            customer_id=customer['id']
+        ) }}"
+        class="btn btn-small">
+        Edit
+    </a>
+
+    <a
+        href="{{ url_for(
+            'delete_customer',
+            customer_id=customer['id']
+        ) }}"
+        class="btn btn-small btn-danger">
+        Delete
+    </a>
+
+</td>
+
+                        </tr>
+
+                    {% endfor %}
+
+                    </tbody>
+
+                </table>
+
+            </div>
+
+            {% else %}
+
+                <div class="empty-state">
+                    <p>No customers found.</p>
+                </div>
+
+            {% endif %}
+
+        </div>
+
+    </main>
+
+</div>
+
+</body>
+</html>

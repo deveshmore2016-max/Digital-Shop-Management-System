@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <title>Inventory - SmartShop</title>
+
+    <link
+        rel="stylesheet"
+        href="{{ url_for('static', filename='css/style.css') }}">
+
+    <style>
+
+        .inventory-header {
+            margin-bottom: 25px;
+        }
+
+        .inventory-header h1 {
+            margin-bottom: 8px;
+        }
+
+        .inventory-header p {
+            margin: 0;
+        }
+
+        .inventory-actions {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+        }
+
+        .search-form {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            margin-bottom: 25px;
+        }
+
+        .search-form input,
+        .search-form select {
+            padding: 12px;
+            border: 1px solid #ccc;
+            border-radius: 6px;
+            box-sizing: border-box;
+        }
+
+        .search-form input {
+            flex: 1;
+            min-width: 250px;
+        }
+
+        .search-form select {
+            min-width: 180px;
+        }
+
+        .inventory-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        .inventory-table th,
+        .inventory-table td {
+            padding: 12px;
+            border: 1px solid #ddd;
+            text-align: center;
+        }
+
+        .inventory-table th {
+            background: #1f2937;
+            color: white;
+        }
+
+        .inventory-table td {
+            background: white;
+        }
+
+        .action-buttons {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            align-items: center;
+        }
+
+        .stock-button {
+            background: #16a34a;
+            color: white;
+        }
+
+        .stock-button:hover {
+            background: #15803d;
+        }
+
+        .status-available {
+            color: #15803d;
+            font-weight: bold;
+        }
+
+        .status-low {
+            color: #dc2626;
+            font-weight: bold;
+        }
+
+        .empty-state {
+            text-align: center;
+            padding: 30px;
+        }
+
+        @media (max-width: 900px) {
+
+            .table-container {
+                overflow-x: auto;
+            }
+
+            .inventory-table {
+                min-width: 950px;
+            }
+
+        }
+
+    </style>
+
+</head>
+
+
+<body>
+
+<div class="layout">
+
+
+    <!-- =================================================
+         SIDEBAR
+         ================================================= -->
+
+    <aside class="sidebar">
+
+        <h2>SmartShop</h2>
+
+        <nav>
+
+            <a href="{{ url_for('dashboard') }}">
+                Dashboard
+            </a>
+
+            <a href="{{ url_for('inventory') }}"
+               class="active">
+                Inventory
+            </a>
+
+            <a href="{{ url_for('billing') }}">
+                Billing
+            </a>
+
+            <a href="{{ url_for('bill_history') }}">
+                Bill History
+            </a>
+
+            <a href="{{ url_for('customers') }}">
+                Customers
+            </a>
+
+            <a href="{{ url_for('logout') }}">
+                Logout
+            </a>
+
+        </nav>
+
+    </aside>
+
+
+    <!-- =================================================
+         MAIN CONTENT
+         ================================================= -->
+
+    <main class="main-content">
+
+
+        <!-- Page Header -->
+
+        <div class="inventory-header">
+
+            <h1>
+                Inventory
+            </h1>
+
+            <p>
+                Manage products and stock
+            </p>
+
+        </div>
+
+
+        <!-- Add Product -->
+
+        <div class="inventory-actions">
+
+            <a
+                href="{{ url_for('add_product') }}"
+                class="btn btn-primary">
+
+                + Add Product
+
+            </a>
+
+        </div>
+
+
+        <!-- =================================================
+             SEARCH AND CATEGORY FILTER
+             ================================================= -->
+
+        <div class="form-card">
+
+            <form
+                method="GET"
+                action="{{ url_for('inventory') }}"
+                class="search-form">
+
+
+                <!-- Search -->
+
+                <input
+                    type="text"
+                    name="search"
+                    placeholder="Search product or category"
+                    value="{{ search }}">
+
+
+                <!-- Category -->
+
+                <select name="category">
+
+                    <option value="">
+                        All Categories
+                    </option>
+
+                    {% for category in categories %}
+
+                    <option
+                        value="{{ category['category'] }}"
+                        {% if selected_category ==
+                           category['category'] %}
+                           selected
+                        {% endif %}
+                    >
+
+                        {{ category['category'] }}
+
+                    </option>
+
+                    {% endfor %}
+
+                </select>
+
+
+                <!-- Search Button -->
+
+                <button
+                    type="submit"
+                    class="btn btn-primary">
+
+                    🔍 Search
+
+                </button>
+
+
+                <!-- Clear Button -->
+
+                <a
+                    href="{{ url_for('inventory') }}"
+                    class="btn btn-secondary">
+
+                    Clear
+
+                </a>
+
+            </form>
+
+        </div>
+
+
+        <!-- =================================================
+             PRODUCTS TABLE
+             ================================================= -->
+
+        <div class="table-card">
+
+            <h2>
+                Available Products
+            </h2>
+
+
+            {% if products %}
+
+            <div class="table-container">
+
+                <table class="inventory-table">
+
+
+                    <!-- TABLE HEADER -->
+
+                    <thead>
+
+                        <tr>
+
+                            <th>
+                                ID
+                            </th>
+
+                            <th>
+                                Name
+                            </th>
+
+                            <th>
+                                Category
+                            </th>
+
+                            <th>
+                                Purchase Price
+                            </th>
+
+                            <th>
+                                Selling Price
+                            </th>
+
+                            <th>
+                                Quantity
+                            </th>
+
+                            <th>
+                                Minimum Stock
+                            </th>
+
+                            <th>
+                                Expiry Date
+                            </th>
+
+                            <th>
+                                Status
+                            </th>
+
+                            <th>
+                                Action
+                            </th>
+
+                        </tr>
+
+                    </thead>
+
+
+                    <!-- TABLE BODY -->
+
+                    <tbody>
+
+
+                    {% for product in products %}
+
+
+                        <tr>
+
+
+                            <!-- ID -->
+
+                            <td>
+
+                                {{ product['id'] }}
+
+                            </td>
+
+
+                            <!-- NAME -->
+
+                            <td>
+
+                                {{ product['name'] }}
+
+                            </td>
+
+
+                            <!-- CATEGORY -->
+
+                            <td>
+
+                                {{ product['category'] or '-' }}
+
+                            </td>
+
+
+                            <!-- PURCHASE PRICE -->
+
+                            <td>
+
+                                ₹{{ "%.2f"|format(
+                                    product['purchase_price']
+                                ) }}
+
+                            </td>
+
+
+                            <!-- SELLING PRICE -->
+
+                            <td>
+
+                                ₹{{ "%.2f"|format(
+                                    product['selling_price']
+                                ) }}
+
+                            </td>
+
+
+                            <!-- QUANTITY -->
+
+                            <td>
+
+                                {{ product['quantity'] }}
+
+                            </td>
+
+
+                            <!-- MINIMUM STOCK -->
+
+                            <td>
+
+                                {{ product['minimum_stock'] }}
+
+                            </td>
+
+
+                            <!-- EXPIRY DATE -->
+
+                            <td>
+
+                                {{ product['expiry_date'] or '-' }}
+
+                            </td>
+
+
+                            <!-- STATUS -->
+
+                            <td>
+
+                                {% if product['quantity']
+                                      <= product['minimum_stock'] %}
+
+                                    <span class="status-low">
+                                        ⚠ Low Stock
+                                    </span>
+
+                                {% else %}
+
+                                    <span class="status-available">
+                                        ✅ Available
+                                    </span>
+
+                                {% endif %}
+
+                            </td>
+
+
+                            <!-- ACTIONS -->
+
+                            <td>
+
+                                <div class="action-buttons">
+
+
+                                    <!-- UPDATE STOCK -->
+
+                                    <a
+                                        href="{{ url_for(
+                                            'update_stock',
+                                            product_id=product['id']
+                                        ) }}"
+                                        class="btn btn-small stock-button">
+
+                                        📦 Stock
+
+                                    </a>
+
+
+                                    <!-- EDIT -->
+
+                                    <a
+                                        href="{{ url_for(
+                                            'edit_product',
+                                            product_id=product['id']
+                                        ) }}"
+                                        class="btn btn-small">
+
+                                        ✏️ Edit
+
+                                    </a>
+
+
+                                    <!-- DELETE -->
+
+                                    <a
+                                        href="{{ url_for(
+                                            'delete_product',
+                                            product_id=product['id']
+                                        ) }}"
+                                        class="btn btn-small btn-danger">
+
+                                        🗑️ Delete
+
+                                    </a>
+
+
+                                </div>
+
+                            </td>
+
+
+                        </tr>
+
+
+                    {% endfor %}
+
+
+                    </tbody>
+
+                </table>
+
+            </div>
+
+
+            {% else %}
+
+
+                <!-- NO PRODUCTS -->
+
+                <div class="empty-state">
+
+                    <p>
+                        No products found.
+                    </p>
+
+                    <a
+                        href="{{ url_for('add_product') }}"
+                        class="btn btn-primary">
+
+                        + Add Product
+
+                    </a>
+
+                </div>
+
+
+            {% endif %}
+
+
+        </div>
+
+
+    </main>
+
+</div>
+
+</body>
+
+</html>

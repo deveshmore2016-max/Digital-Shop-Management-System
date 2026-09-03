@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <title>SmartShop Dashboard</title>
+
+
+    <!-- Main CSS -->
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='css/style.css') }}">
+
+
+    <!-- Chart.js -->
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+</head>
+
+
+<body>
+
+
+<div class="dashboard-container">
+
+
+    <!-- ================================================= -->
+    <!-- SIDEBAR -->
+    <!-- ================================================= -->
+
+    <aside class="sidebar">
+
+        <h2>SmartShop</h2>
+
+
+        <p class="user-name">
+
+            Welcome, {{ name }}
+
+        </p>
+
+
+        <nav>
+
+            <a href="{{ url_for('dashboard') }}">
+                🏠 Dashboard
+            </a>
+
+
+            <a href="{{ url_for('inventory') }}">
+                📦 Inventory
+            </a>
+
+
+            <a href="{{ url_for('billing') }}">
+                🧾 Billing
+            </a>
+
+
+            <a href="{{ url_for('bill_history') }}">
+                📋 Bill History
+            </a>
+
+
+            <a href="{{ url_for('customers') }}">
+                👥 Customers
+            </a>
+
+
+            <a href="{{ url_for('logout') }}">
+                🚪 Logout
+            </a>
+
+        </nav>
+
+    </aside>
+
+
+    <!-- ================================================= -->
+    <!-- MAIN CONTENT -->
+    <!-- ================================================= -->
+
+    <main class="main-content">
+
+
+        <h1>
+            Dashboard
+        </h1>
+
+
+        <p>
+            Welcome to SmartShop Inventory & Billing Management
+        </p>
+
+
+        <!-- ================================================= -->
+        <!-- SUMMARY CARDS -->
+        <!-- ================================================= -->
+
+        <div class="dashboard-cards">
+
+
+            <!-- TOTAL PRODUCTS -->
+
+            <div class="dashboard-card">
+
+                <h3>
+                    Total Products
+                </h3>
+
+
+                <p class="card-number">
+
+                    {{ total_products }}
+
+                </p>
+
+            </div>
+
+
+            <!-- TODAY'S SALES -->
+
+            <div class="dashboard-card">
+
+                <h3>
+                    Today's Sales
+                </h3>
+
+
+                <p class="card-number">
+
+                    ₹{{ "%.2f"|format(today_sales) }}
+
+                </p>
+
+            </div>
+
+
+            <!-- TODAY'S BILLS -->
+
+            <div class="dashboard-card">
+
+                <h3>
+                    Today's Bills
+                </h3>
+
+
+                <p class="card-number">
+
+                    {{ today_bills }}
+
+                </p>
+
+            </div>
+
+
+            <!-- LOW STOCK -->
+
+            <div class="dashboard-card">
+
+                <h3>
+                    Low Stock
+                </h3>
+
+
+                <p class="card-number">
+
+                    {{ low_stock_products|length }}
+
+                </p>
+
+            </div>
+
+
+        </div>
+
+
+        <!-- ================================================= -->
+        <!-- QUICK ACTIONS -->
+        <!-- ================================================= -->
+
+        <h2>
+            Quick Actions
+        </h2>
+
+
+        <div class="quick-actions">
+
+
+            <a href="{{ url_for('inventory') }}"
+               class="quick-button">
+
+                📦 Inventory
+
+            </a>
+
+
+            <a href="{{ url_for('billing') }}"
+               class="quick-button">
+
+                🧾 Create Bill
+
+            </a>
+
+
+            <a href="{{ url_for('customers') }}"
+               class="quick-button">
+
+                👤 Customers
+
+            </a>
+
+
+            <a href="{{ url_for('bill_history') }}"
+               class="quick-button">
+
+                📋 View Sales
+
+            </a>
+
+
+        </div>
+
+
+        <!-- ================================================= -->
+        <!-- MONTHLY SALES CHART -->
+        <!-- ================================================= -->
+
+        <div class="chart-container">
+
+
+            <h2>
+                Monthly Sales
+            </h2>
+
+
+            <div class="chart-box">
+
+                <canvas id="salesChart"></canvas>
+
+            </div>
+
+
+        </div>
+
+
+        <!-- ================================================= -->
+        <!-- LOW STOCK PRODUCTS -->
+        <!-- ================================================= -->
+
+        <div class="low-stock-container">
+
+
+            <h2>
+                ⚠️ Low Stock Products
+            </h2>
+
+
+            {% if low_stock_products %}
+
+
+            <table>
+
+
+                <thead>
+
+                    <tr>
+
+                        <th>
+                            Product
+                        </th>
+
+                        <th>
+                            Category
+                        </th>
+
+                        <th>
+                            Stock
+                        </th>
+
+                        <th>
+                            Minimum Stock
+                        </th>
+
+                    </tr>
+
+                </thead>
+
+
+                <tbody>
+
+
+                {% for product in low_stock_products %}
+
+
+                    <tr>
+
+                        <td>
+                            {{ product["name"] }}
+                        </td>
+
+
+                        <td>
+                            {{ product["category"] }}
+                        </td>
+
+
+                        <td>
+                            {{ product["quantity"] }}
+                        </td>
+
+
+                        <td>
+                            {{ product["minimum_stock"] }}
+                        </td>
+
+                    </tr>
+
+
+                {% endfor %}
+
+
+                </tbody>
+
+
+            </table>
+
+
+            {% else %}
+
+
+                <p>
+                    ✅ No products are currently low in stock.
+                </p>
+
+
+            {% endif %}
+
+
+        </div>
+
+
+    </main>
+
+
+</div>
+
+
+<!-- ================================================= -->
+<!-- SALES CHART JAVASCRIPT -->
+<!-- ================================================= -->
+
+<script>
+
+    fetch("/sales-data")
+
+        .then(function(response) {
+
+            if (!response.ok) {
+
+                throw new Error(
+                    "Unable to load sales data."
+                );
+
+            }
+
+            return response.json();
+
+        })
+
+
+        .then(function(data) {
+
+
+            const canvas =
+                document.getElementById("salesChart");
+
+
+            if (!canvas) {
+
+                return;
+
+            }
+
+
+            const ctx =
+                canvas.getContext("2d");
+
+
+            new Chart(ctx, {
+
+
+                type: "bar",
+
+
+                data: {
+
+                    labels: data.labels,
+
+
+                    datasets: [{
+
+                        label: "Sales (₹)",
+
+                        data: data.values,
+
+                        borderWidth: 1
+
+                    }]
+
+                },
+
+
+                options: {
+
+                    responsive: true,
+
+                    maintainAspectRatio: false,
+
+
+                    scales: {
+
+                        y: {
+
+                            beginAtZero: true
+
+                        }
+
+                    }
+
+                }
+
+            });
+
+
+        })
+
+
+        .catch(function(error) {
+
+            console.error(
+                "Sales chart error:",
+                error
+            );
+
+        });
+
+</script>
+
+
+</body>
+
+</html>
