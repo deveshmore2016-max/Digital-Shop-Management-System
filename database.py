@@ -1,4 +1,6 @@
 import sqlite3
+import os
+from werkzeug.security import generate_password_hash
 
 
 DATABASE_NAME = "smartshop.db"
@@ -16,7 +18,6 @@ def get_db_connection():
 def initialize_database():
 
     connection = get_db_connection()
-    conn = get_db_connection()
     cursor = connection.cursor()
 
     # =========================
@@ -49,57 +50,100 @@ def initialize_database():
             expiry_date TEXT
         )
     """)
+
     # =========================
-# BILLS TABLE
-# =========================
+    # BILLS TABLE
+    # =========================
 
     cursor.execute("""
-    CREATE TABLE IF NOT EXISTS bills (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        customer_name TEXT,
-        total_amount REAL NOT NULL,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    )
-     """)
-
-
-# =========================
-# BILL ITEMS TABLE
-# =========================
-
-    cursor.execute("""
-    CREATE TABLE IF NOT EXISTS bill_items (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        bill_id INTEGER NOT NULL,
-        product_id INTEGER NOT NULL,
-        product_name TEXT NOT NULL,
-        quantity INTEGER NOT NULL,
-        price REAL NOT NULL,
-        total REAL NOT NULL,
-
-        FOREIGN KEY (bill_id) REFERENCES bills(id),
-        FOREIGN KEY (product_id) REFERENCES products(id)
-    )
+        CREATE TABLE IF NOT EXISTS bills (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            customer_name TEXT,
+            total_amount REAL NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
     """)
-    
+
     # =========================
-# CUSTOMERS TABLE
-# =========================
+    # BILL ITEMS TABLE
+    # =========================
 
     cursor.execute("""
-    CREATE TABLE IF NOT EXISTS customers (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        name TEXT NOT NULL,
-        phone TEXT,
-        email TEXT,
-        address TEXT
-     )
-     """)
-    try:
-        conn.execute("ALTER TABLE customers ADD COLUMN email TEXT")
-    except sqlite3.OperationalError:
-        pass
+        CREATE TABLE IF NOT EXISTS bill_items (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            bill_id INTEGER NOT NULL,
+            product_id INTEGER NOT NULL,
+            product_name TEXT NOT NULL,
+            quantity INTEGER NOT NULL,
+            price REAL NOT NULL,
+            total REAL NOT NULL,
 
+            FOREIGN KEY (bill_id) REFERENCES bills(id),
+            FOREIGN KEY (product_id) REFERENCES products(id)
+        )
+    """)
+
+    # =========================
+    # CUSTOMERS TABLE
+    # =========================
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS customers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            phone TEXT,
+            email TEXT,
+            address TEXT
+        )
+    """)
+
+    # =========================
+    # ADMIN USER
+    # =========================
+
+    admin_username = os.getenv("SMARTSHOP_ADMIN_USERNAME")
+    admin_password = os.getenv("SMARTSHOP_ADMIN_PASSWORD")
+
+    if admin_username and admin_password:
+
+        hashed_password = generate_password_hash(admin_password)
+
+        existing_user = cursor.execute(
+            "SELECT id FROM users WHERE username = ?",
+            (admin_username,)
+        ).fetchone()
+
+        if existing_user:
+
+            cursor.execute("""
+                UPDATE users
+                SET password = ?,
+                    role = ?,
+                    name = ?
+                WHERE username = ?
+            """, (
+                hashed_password,
+                "admin",
+                "Administrator",
+                admin_username
+            ))
+
+        else:
+
+            cursor.execute("""
+                INSERT INTO users
+                (name, username, password, role)
+                VALUES (?, ?, ?, ?)
+            """, (
+                "Administrator",
+                admin_username,
+                hashed_password,
+                "admin"
+            ))
+
+    # =========================
+    # SAVE
+    # =========================
 
     connection.commit()
 
