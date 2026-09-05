@@ -20,7 +20,9 @@
 
 <div class="layout">
 
-    <!-- Sidebar -->
+    <!-- =========================
+         SIDEBAR
+    ========================== -->
 
     <aside class="sidebar">
 
@@ -58,9 +60,13 @@
     </aside>
 
 
-    <!-- Main Content -->
+    <!-- =========================
+         MAIN CONTENT
+    ========================== -->
 
     <main class="main-content">
+
+        <!-- PAGE HEADER -->
 
         <div class="page-header">
 
@@ -77,19 +83,26 @@
         </div>
 
 
-        <!-- Customer Selection -->
+        <!-- =========================
+             ADD PRODUCT TO BILL
+        ========================== -->
 
         <div class="form-card">
 
-            <h2>Customer</h2>
+            <h2>Add Product</h2>
 
             <form method="POST"
                   action="{{ url_for('billing') }}">
 
+
+                <!-- =====================
+                     CUSTOMER
+                ====================== -->
+
                 <div class="form-group">
 
                     <label for="customer_id">
-                        Select Customer
+                        Customer
                     </label>
 
                     <select
@@ -102,21 +115,21 @@
 
                         {% for customer in customers %}
 
-                        <option
-                            value="{{ customer['id'] }}"
-                            {% if selected_customer_id
-                               and selected_customer_id|int == customer['id'] %}
-                               selected
-                            {% endif %}
-                        >
+                            <option
+                                value="{{ customer['id'] }}"
+                                {% if selected_customer_id is not none
+                                   and selected_customer_id|int == customer['id']|int %}
+                                    selected
+                                {% endif %}
+                            >
 
-                            {{ customer['name'] }}
+                                {{ customer['name'] }}
 
-                            {% if customer['phone'] %}
-                                - {{ customer['phone'] }}
-                            {% endif %}
+                                {% if customer['phone'] %}
+                                    - {{ customer['phone'] }}
+                                {% endif %}
 
-                        </option>
+                            </option>
 
                         {% endfor %}
 
@@ -125,10 +138,14 @@
                 </div>
 
 
+                <!-- =====================
+                     PRODUCT
+                ====================== -->
+
                 <div class="form-group">
 
                     <label for="product_id">
-                        Select Product
+                        Product
                     </label>
 
                     <select
@@ -142,16 +159,19 @@
 
                         {% for product in products %}
 
-                        <option value="{{ product['id'] }}">
+                            <option value="{{ product['id'] }}">
 
-                            {{ product['name'] }}
-                            -
-                            ₹{{ "%.2f"|format(product['selling_price']) }}
+                                {{ product['name'] }}
 
-                            (Stock:
-                            {{ product['quantity'] }})
+                                -
+                                ₹{{ "%.2f"|format(product['selling_price']) }}
 
-                        </option>
+                                -
+
+                                Stock:
+                                {{ product['quantity'] }}
+
+                            </option>
 
                         {% endfor %}
 
@@ -159,6 +179,10 @@
 
                 </div>
 
+
+                <!-- =====================
+                     QUANTITY
+                ====================== -->
 
                 <div class="form-group">
 
@@ -177,12 +201,18 @@
                 </div>
 
 
+                <!-- =====================
+                     ADD BUTTON
+                ====================== -->
+
                 <button
                     type="submit"
                     name="action"
-                    value="add">
+                    value="add"
+                    class="btn btn-primary">
 
                     Add to Bill
+
                 </button>
 
             </form>
@@ -190,7 +220,9 @@
         </div>
 
 
-        <!-- Current Bill -->
+        <!-- =========================
+             CURRENT BILL
+        ========================== -->
 
         <div class="table-card">
 
@@ -199,117 +231,168 @@
 
             {% if bill_items %}
 
-            <div class="table-container">
+                <div class="table-container">
 
-                <table>
+                    <table>
 
-                    <thead>
+                        <thead>
 
-                        <tr>
+                            <tr>
 
-                            <th>Product</th>
+                                <th>Product</th>
 
-                            <th>Price</th>
+                                <th>Price</th>
 
-                            <th>Quantity</th>
+                                <th>Quantity</th>
 
-                            <th>Total</th>
+                                <th>Total</th>
 
-                            <th>Action</th>
+                                <th>Action</th>
 
-                        </tr>
+                            </tr>
 
-                    </thead>
-
-
-                    <tbody>
-
-                    {% for item in bill_items %}
-
-                        <tr>
-
-                            <td>
-                                {{ item['name'] }}
-                            </td>
-
-                            <td>
-                                ₹{{ "%.2f"|format(item['price']) }}
-                            </td>
-
-                            <td>
-                                {{ item['quantity'] }}
-                            </td>
-
-                            <td>
-                                ₹{{ "%.2f"|format(
-                                    item['price'] * item['quantity']
-                                ) }}
-                            </td>
-
-                            <td>
-
-                                <form
-                                    method="POST"
-                                    action="{{ url_for('billing') }}">
-
-                                    <input
-                                        type="hidden"
-                                        name="remove_index"
-                                        value="{{ loop.index0 }}">
-
-                                    <button
-                                        type="submit"
-                                        name="action"
-                                        value="remove"
-                                        class="btn btn-danger">
-
-                                        Remove
-
-                                    </button>
-
-                                </form>
-
-                            </td>
-
-                        </tr>
-
-                    {% endfor %}
-
-                    </tbody>
-
-                </table>
-
-            </div>
+                        </thead>
 
 
-            <!-- Total -->
+                        <tbody>
 
-            <div class="total-box">
+                            {% for item in bill_items %}
 
-                Grand Total:
+                                <tr>
 
-                ₹{{ "%.2f"|format(grand_total) }}
+                                    <!-- PRODUCT -->
 
-            </div>
+                                    <td>
+                                        {{ item['name'] }}
+                                    </td>
 
 
-            <!-- Save Bill -->
+                                    <!-- PRICE -->
 
-            <form method="POST"
-                  action="{{ url_for('save_bill') }}">
+                                    <td>
+                                        ₹{{ "%.2f"|format(item['price']) }}
+                                    </td>
 
-                <button
-                    type="submit"
-                    class="btn btn-primary">
 
-                    Save Bill
+                                    <!-- QUANTITY -->
 
-                </button>
+                                    <td>
+                                        {{ item['quantity'] }}
+                                    </td>
 
-            </form>
+
+                                    <!-- TOTAL -->
+
+                                    <td>
+                                        ₹{{ "%.2f"|format(
+                                            item['price'] * item['quantity']
+                                        ) }}
+                                    </td>
+
+
+                                    <!-- REMOVE -->
+
+                                    <td>
+
+                                        <form
+                                            method="POST"
+                                            action="{{ url_for('billing') }}">
+
+                                            <input
+                                                type="hidden"
+                                                name="remove_index"
+                                                value="{{ loop.index0 }}">
+
+                                            <button
+                                                type="submit"
+                                                name="action"
+                                                value="remove"
+                                                class="btn btn-danger">
+
+                                                Remove
+
+                                            </button>
+
+                                        </form>
+
+                                    </td>
+
+                                </tr>
+
+                            {% endfor %}
+
+                        </tbody>
+
+                    </table>
+
+                </div>
+
+
+                <!-- =========================
+                     GRAND TOTAL
+                ========================== -->
+
+                <div class="total-box">
+
+                    <strong>
+                        Grand Total:
+                    </strong>
+
+                    ₹{{ "%.2f"|format(grand_total) }}
+
+                </div>
+
+
+                <!-- =========================
+                     BILL ACTIONS
+                ========================== -->
+
+                <div class="form-actions">
+
+
+                    <!-- SAVE BILL -->
+
+                    <form
+                        method="POST"
+                        action="{{ url_for('save_bill') }}">
+
+                        <button
+                            type="submit"
+                            class="btn btn-primary">
+
+                            Save Bill
+
+                        </button>
+
+                    </form>
+
+
+                    <!-- CLEAR BILL -->
+
+                    <form
+                        method="POST"
+                        action="{{ url_for('billing') }}">
+
+                        <button
+                            type="submit"
+                            name="action"
+                            value="clear"
+                            class="btn btn-danger">
+
+                            Clear Bill
+
+                        </button>
+
+                    </form>
+
+                </div>
 
 
             {% else %}
+
+                <!-- =========================
+                     EMPTY BILL
+                ========================== -->
 
                 <div class="empty-state">
 

@@ -1,6 +1,7 @@
-from flask import Flask, render_template, request, redirect, url_for, session, flash, jsonify
+from flask import Flask, render_template, request, redirect, url_for, session, flash
 from werkzeug.security import check_password_hash
 import os
+
 from database import get_db_connection, initialize_database
 
 
@@ -11,7 +12,10 @@ from database import get_db_connection, initialize_database
 
 app = Flask(__name__)
 
-app.secret_key = "smartshop-secret-key"
+app.secret_key = os.environ.get(
+    "SECRET_KEY",
+    "smartshop-secret-key"
+)
 
 initialize_database()
 
@@ -66,8 +70,11 @@ def login():
             if password_correct:
 
                 session["user_id"] = user["id"]
+
                 session["username"] = user["username"]
+
                 session["name"] = user["name"]
+
                 session["role"] = user["role"]
 
                 return redirect(
@@ -92,9 +99,16 @@ def login():
 def dashboard():
 
     if "user_id" not in session:
-        return redirect(url_for("login"))
+
+        return redirect(
+            url_for("login")
+        )
 
     conn = get_db_connection()
+
+    # -----------------------------------------------------
+    # TOTAL PRODUCTS
+    # -----------------------------------------------------
 
     total_products = conn.execute(
         """
@@ -103,32 +117,54 @@ def dashboard():
         """
     ).fetchone()[0]
 
+    # -----------------------------------------------------
+    # TODAY'S SALES
+    # -----------------------------------------------------
+
     today_sales = conn.execute(
         """
-        SELECT COALESCE(
-            SUM(total_amount),
-            0
-        )
+        SELECT
+            COALESCE(
+                SUM(total_amount),
+                0
+            )
+
         FROM bills
+
         WHERE DATE(created_at, 'localtime')
-              = DATE('now', 'localtime')
+              =
+              DATE('now', 'localtime')
         """
     ).fetchone()[0]
+
+    # -----------------------------------------------------
+    # TODAY'S BILLS
+    # -----------------------------------------------------
 
     today_bills = conn.execute(
         """
         SELECT COUNT(*)
+
         FROM bills
+
         WHERE DATE(created_at, 'localtime')
-              = DATE('now', 'localtime')
+              =
+              DATE('now', 'localtime')
         """
     ).fetchone()[0]
+
+    # -----------------------------------------------------
+    # LOW STOCK PRODUCTS
+    # -----------------------------------------------------
 
     low_stock_products = conn.execute(
         """
         SELECT *
+
         FROM products
+
         WHERE quantity <= minimum_stock
+
         ORDER BY quantity ASC
         """
     ).fetchall()
@@ -137,71 +173,509 @@ def dashboard():
 
     return render_template(
         "dashboard.html",
-        name=session.get("name", ""),
-        role=session.get("role", ""),
+
+        name=session.get(
+            "name",
+            ""
+        ),
+
+        role=session.get(
+            "role",
+            ""
+        ),
+
         total_products=total_products,
+
         today_sales=today_sales,
+
         today_bills=today_bills,
+
         low_stock_products=low_stock_products
     )
 
 
 # =========================================================
-# 4. SALES DATA
+# 4. SALES REPORT
 # =========================================================
 
-@app.route("/sales-data")
-def sales_data():
+@app.route("/sales")
+def sales():
 
     if "user_id" not in session:
 
-        return jsonify({
-            "error": "Unauthorized"
-        }), 401
+        return redirect(
+            url_for("login")
+        )
+
+    # -----------------------------------------------------
+    # DATE FILTERS
+    # -----------------------------------------------------
+
+    from_date = request.args.get(
+        "from_date",
+        ""
+    ).strip()
+
+    to_date = request.args.get(
+        "to_date",
+        ""
+    ).strip()
 
     conn = get_db_connection()
 
-    rows = conn.execute(
-        """
+    # =====================================================
+    # BUILD FILTER FOR BILLS TABLE
+    # =====================================================
+
+    conditions = []
+
+    params = []
+
+    if from_date:
+
+        conditions.append(
+            "DATE(created_at) >= DATE(?)"
+        )
+
+        params.append(
+            from_date
+        )
+
+    if to_date:
+
+        conditions.append(
+            "DATE(created_at) <= DATE(?)"
+        )
+
+        params.append(
+            to_date
+        )
+
+    if conditions:
+
+        where_clause = (
+            "WHERE "
+            + " AND ".join(
+                conditions
+            )
+        )
+
+    else:
+
+        where_clause = ""
+
+    # =====================================================
+    # TOTAL SALES
+    # =====================================================
+
+    total_sales = conn.execute(
+        f"""
         SELECT
-            strftime(
-                '%Y-%m',
-                created_at,
-                'localtime'
-            ) AS month,
+            COALESCE(
+                SUM(total_amount),
+                0
+            )
+
+        FROM bills
+
+        {where_clause}
+        """,
+        params
+    ).fetchone()[0]
+
+    # =====================================================
+    # TOTAL BILLS
+    # =====================================================
+
+    total_bills = conn.execute(
+        f"""
+        SELECT COUNT(*)
+
+        FROM bills
+
+        {where_clause}
+        """,
+        params
+    ).fetchone()[0]
+
+    # =====================================================
+    # DAILY SALES
+    # =====================================================
+
+    daily_sales = conn.execute(
+        f"""
+        SELECT
+
+            DATE(created_at)
+            AS sale_date,
+
+            COUNT(*)
+            AS bill_count,
 
             COALESCE(
                 SUM(total_amount),
                 0
-            ) AS total_sales
+            )
+            AS total_sales
 
         FROM bills
 
-        GROUP BY month
+        {where_clause}
 
-        ORDER BY month
-        """
+        GROUP BY
+            DATE(created_at)
+
+        ORDER BY
+            sale_date DESC
+        """,
+        params
     ).fetchall()
+
+    # =====================================================
+    # WEEKLY SALES
+    # =====================================================
+
+    weekly_sales = conn.execute(
+        f"""
+        SELECT
+
+            strftime(
+                '%Y-W%W',
+                created_at
+            )
+            AS week,
+
+            COUNT(*)
+            AS bill_count,
+
+            COALESCE(
+                SUM(total_amount),
+                0
+            )
+            AS total_sales
+
+        FROM bills
+
+        {where_clause}
+
+        GROUP BY
+            strftime(
+                '%Y-W%W',
+                created_at
+            )
+
+        ORDER BY
+            week DESC
+        """,
+        params
+    ).fetchall()
+
+    # =====================================================
+    # MONTHLY SALES
+    # =====================================================
+
+    monthly_sales = conn.execute(
+        f"""
+        SELECT
+
+            strftime(
+                '%Y-%m',
+                created_at
+            )
+            AS month,
+
+            COUNT(*)
+            AS bill_count,
+
+            COALESCE(
+                SUM(total_amount),
+                0
+            )
+            AS total_sales
+
+        FROM bills
+
+        {where_clause}
+
+        GROUP BY
+            strftime(
+                '%Y-%m',
+                created_at
+            )
+
+        ORDER BY
+            month DESC
+        """,
+        params
+    ).fetchall()
+
+    # =====================================================
+    # PREVIOUS SALES
+    # =====================================================
+
+    previous_sales = conn.execute(
+        f"""
+        SELECT
+
+            id,
+
+            customer_name,
+
+            total_amount,
+
+            created_at
+
+        FROM bills
+
+        {where_clause}
+
+        ORDER BY
+            created_at DESC
+        """,
+        params
+    ).fetchall()
+
+    # =====================================================
+    # FILTER FOR BILL ITEMS + BILLS
+    # =====================================================
+
+    item_conditions = []
+
+    item_params = []
+
+    if from_date:
+
+        item_conditions.append(
+            "DATE(b.created_at) >= DATE(?)"
+        )
+
+        item_params.append(
+            from_date
+        )
+
+    if to_date:
+
+        item_conditions.append(
+            "DATE(b.created_at) <= DATE(?)"
+        )
+
+        item_params.append(
+            to_date
+        )
+
+    if item_conditions:
+
+        item_where_clause = (
+            "WHERE "
+            + " AND ".join(
+                item_conditions
+            )
+        )
+
+    else:
+
+        item_where_clause = ""
+
+    # =====================================================
+    # BEST-SELLING PRODUCTS
+    # =====================================================
+
+    best_selling_products = conn.execute(
+        f"""
+        SELECT
+
+            bi.product_id,
+
+            bi.product_name,
+
+            SUM(
+                bi.quantity
+            )
+            AS quantity_sold,
+
+            COALESCE(
+                SUM(bi.total),
+                0
+            )
+            AS revenue
+
+        FROM bill_items bi
+
+        INNER JOIN bills b
+            ON bi.bill_id = b.id
+
+        {item_where_clause}
+
+        GROUP BY
+            bi.product_id,
+            bi.product_name
+
+        ORDER BY
+            quantity_sold DESC,
+            revenue DESC
+
+        LIMIT 10
+        """,
+        item_params
+    ).fetchall()
+
+    # =====================================================
+    # CATEGORY-WISE SALES
+    # =====================================================
+
+    category_sales = conn.execute(
+        f"""
+        SELECT
+
+            COALESCE(
+                NULLIF(
+                    p.category,
+                    ''
+                ),
+                'Uncategorized'
+            )
+            AS category,
+
+            SUM(
+                bi.quantity
+            )
+            AS quantity_sold,
+
+            COALESCE(
+                SUM(bi.total),
+                0
+            )
+            AS revenue
+
+        FROM bill_items bi
+
+        INNER JOIN bills b
+            ON bi.bill_id = b.id
+
+        LEFT JOIN products p
+            ON bi.product_id = p.id
+
+        {item_where_clause}
+
+        GROUP BY
+            COALESCE(
+                NULLIF(
+                    p.category,
+                    ''
+                ),
+                'Uncategorized'
+            )
+
+        ORDER BY
+            revenue DESC
+        """,
+        item_params
+    ).fetchall()
+
+    # =====================================================
+    # MONTHLY CHART DATA
+    # =====================================================
+
+    monthly_chart = []
+
+    for row in reversed(
+        monthly_sales
+    ):
+
+        monthly_chart.append({
+
+            "label":
+                row["month"],
+
+            "value":
+                float(
+                    row["total_sales"]
+                    or 0
+                )
+        })
+
+    # =====================================================
+    # BEST PRODUCT CHART DATA
+    # =====================================================
+
+    product_chart = []
+
+    for row in best_selling_products:
+
+        product_chart.append({
+
+            "label":
+                row["product_name"],
+
+            "value":
+                int(
+                    row["quantity_sold"]
+                    or 0
+                )
+        })
+
+    # =====================================================
+    # CATEGORY CHART DATA
+    # =====================================================
+
+    category_chart = []
+
+    for row in category_sales:
+
+        category_chart.append({
+
+            "label":
+                row["category"],
+
+            "value":
+                float(
+                    row["revenue"]
+                    or 0
+                )
+        })
 
     conn.close()
 
-    labels = []
-    values = []
+    # =====================================================
+    # SEND DATA TO SALES.HTML
+    # =====================================================
 
-    for row in rows:
+    return render_template(
+        "sales.html",
 
-        labels.append(
-            row["month"]
-        )
+        total_sales=total_sales,
 
-        values.append(
-            float(row["total_sales"])
-        )
+        total_bills=total_bills,
 
-    return jsonify({
-        "labels": labels,
-        "values": values
-    })
+        daily_sales=daily_sales,
+
+        weekly_sales=weekly_sales,
+
+        monthly_sales=monthly_sales,
+
+        previous_sales=previous_sales,
+
+        best_selling_products=
+            best_selling_products,
+
+        category_sales=
+            category_sales,
+
+        monthly_chart=
+            monthly_chart,
+
+        product_chart=
+            product_chart,
+
+        category_chart=
+            category_chart,
+
+        from_date=
+            from_date,
+
+        to_date=
+            to_date
+    )
 
 
 # =========================================================
@@ -212,7 +686,10 @@ def sales_data():
 def inventory():
 
     if "user_id" not in session:
-        return redirect(url_for("login"))
+
+        return redirect(
+            url_for("login")
+        )
 
     search = request.args.get(
         "search",
@@ -234,10 +711,15 @@ def inventory():
 
     params = []
 
+    # -----------------------------------------------------
+    # SEARCH
+    # -----------------------------------------------------
+
     if search:
 
         query += """
-            AND (
+            AND
+            (
                 name LIKE ?
                 OR category LIKE ?
             )
@@ -245,8 +727,13 @@ def inventory():
 
         params.extend([
             f"%{search}%",
+
             f"%{search}%"
         ])
+
+    # -----------------------------------------------------
+    # CATEGORY FILTER
+    # -----------------------------------------------------
 
     if category:
 
@@ -269,11 +756,17 @@ def inventory():
 
     categories = conn.execute(
         """
-        SELECT DISTINCT category
+        SELECT DISTINCT
+            category
+
         FROM products
+
         WHERE category IS NOT NULL
+
           AND category != ''
-        ORDER BY category
+
+        ORDER BY
+            category
         """
     ).fetchall()
 
@@ -281,9 +774,13 @@ def inventory():
 
     return render_template(
         "inventory.html",
+
         products=products,
+
         categories=categories,
+
         search=search,
+
         selected_category=category
     )
 
@@ -299,7 +796,10 @@ def inventory():
 def add_product():
 
     if "user_id" not in session:
-        return redirect(url_for("login"))
+
+        return redirect(
+            url_for("login")
+        )
 
     if request.method == "POST":
 
@@ -338,6 +838,10 @@ def add_product():
             ""
         ).strip()
 
+        # -------------------------------------------------
+        # VALIDATION
+        # -------------------------------------------------
+
         if not name:
 
             flash(
@@ -346,7 +850,9 @@ def add_product():
             )
 
             return redirect(
-                url_for("add_product")
+                url_for(
+                    "add_product"
+                )
             )
 
         try:
@@ -375,7 +881,9 @@ def add_product():
             )
 
             return redirect(
-                url_for("add_product")
+                url_for(
+                    "add_product"
+                )
             )
 
         if (
@@ -389,7 +897,9 @@ def add_product():
             )
 
             return redirect(
-                url_for("add_product")
+                url_for(
+                    "add_product"
+                )
             )
 
         if quantity < 0:
@@ -400,7 +910,9 @@ def add_product():
             )
 
             return redirect(
-                url_for("add_product")
+                url_for(
+                    "add_product"
+                )
             )
 
         if minimum_stock < 0:
@@ -411,8 +923,14 @@ def add_product():
             )
 
             return redirect(
-                url_for("add_product")
+                url_for(
+                    "add_product"
+                )
             )
+
+        # -------------------------------------------------
+        # INSERT PRODUCT
+        # -------------------------------------------------
 
         conn = get_db_connection()
 
@@ -421,27 +939,42 @@ def add_product():
             INSERT INTO products
             (
                 name,
+
                 category,
+
                 purchase_price,
+
                 selling_price,
+
                 quantity,
+
                 minimum_stock,
+
                 expiry_date
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+
+            VALUES
+            (?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 name,
+
                 category,
+
                 purchase_price,
+
                 selling_price,
+
                 quantity,
+
                 minimum_stock,
+
                 expiry_date
             )
         )
 
         conn.commit()
+
         conn.close()
 
         flash(
@@ -450,7 +983,9 @@ def add_product():
         )
 
         return redirect(
-            url_for("inventory")
+            url_for(
+                "inventory"
+            )
         )
 
     return render_template(
@@ -468,7 +1003,10 @@ def add_product():
 def edit_product(product_id):
 
     if "user_id" not in session:
-        return redirect(url_for("login"))
+
+        return redirect(
+            url_for("login")
+        )
 
     conn = get_db_connection()
 
@@ -491,7 +1029,9 @@ def edit_product(product_id):
         )
 
         return redirect(
-            url_for("inventory")
+            url_for(
+                "inventory"
+            )
         )
 
     return render_template(
@@ -511,7 +1051,10 @@ def edit_product(product_id):
 def update_product(product_id):
 
     if "user_id" not in session:
-        return redirect(url_for("login"))
+
+        return redirect(
+            url_for("login")
+        )
 
     name = request.form.get(
         "name",
@@ -621,28 +1164,42 @@ def update_product(product_id):
 
         SET
             name = ?,
+
             category = ?,
+
             purchase_price = ?,
+
             selling_price = ?,
+
             quantity = ?,
+
             minimum_stock = ?,
+
             expiry_date = ?
 
         WHERE id = ?
         """,
         (
             name,
+
             category,
+
             purchase_price,
+
             selling_price,
+
             quantity,
+
             minimum_stock,
+
             expiry_date,
+
             product_id
         )
     )
 
     conn.commit()
+
     conn.close()
 
     flash(
@@ -651,7 +1208,9 @@ def update_product(product_id):
     )
 
     return redirect(
-        url_for("inventory")
+        url_for(
+            "inventory"
+        )
     )
 
 
@@ -666,7 +1225,10 @@ def update_product(product_id):
 def update_stock(product_id):
 
     if "user_id" not in session:
-        return redirect(url_for("login"))
+
+        return redirect(
+            url_for("login")
+        )
 
     conn = get_db_connection()
 
@@ -689,7 +1251,9 @@ def update_stock(product_id):
         )
 
         return redirect(
-            url_for("inventory")
+            url_for(
+                "inventory"
+            )
         )
 
     if request.method == "POST":
@@ -748,11 +1312,13 @@ def update_stock(product_id):
             """,
             (
                 quantity,
+
                 product_id
             )
         )
 
         conn.commit()
+
         conn.close()
 
         flash(
@@ -761,7 +1327,9 @@ def update_stock(product_id):
         )
 
         return redirect(
-            url_for("inventory")
+            url_for(
+                "inventory"
+            )
         )
 
     return render_template(
@@ -780,7 +1348,10 @@ def update_stock(product_id):
 def delete_product(product_id):
 
     if "user_id" not in session:
-        return redirect(url_for("login"))
+
+        return redirect(
+            url_for("login")
+        )
 
     conn = get_db_connection()
 
@@ -793,6 +1364,7 @@ def delete_product(product_id):
     )
 
     conn.commit()
+
     conn.close()
 
     flash(
@@ -801,7 +1373,9 @@ def delete_product(product_id):
     )
 
     return redirect(
-        url_for("inventory")
+        url_for(
+            "inventory"
+        )
     )
 
 
@@ -817,7 +1391,10 @@ def delete_product(product_id):
 def billing():
 
     if "user_id" not in session:
-        return redirect(url_for("login"))
+
+        return redirect(
+            url_for("login")
+        )
 
     bill_items = session.get(
         "bill_items",
@@ -834,9 +1411,9 @@ def billing():
             "action"
         )
 
-        # -------------------------------------------------
+        # =================================================
         # ADD PRODUCT
-        # -------------------------------------------------
+        # =================================================
 
         if action == "add":
 
@@ -860,7 +1437,9 @@ def billing():
                 )
 
                 return redirect(
-                    url_for("billing")
+                    url_for(
+                        "billing"
+                    )
                 )
 
             try:
@@ -880,7 +1459,9 @@ def billing():
                 )
 
                 return redirect(
-                    url_for("billing")
+                    url_for(
+                        "billing"
+                    )
                 )
 
             if quantity <= 0:
@@ -891,14 +1472,19 @@ def billing():
                 )
 
                 return redirect(
-                    url_for("billing")
+                    url_for(
+                        "billing"
+                    )
                 )
 
+            # Save customer
             if customer_id:
 
                 session[
                     "selected_customer_id"
-                ] = int(customer_id)
+                ] = int(
+                    customer_id
+                )
 
             else:
 
@@ -928,7 +1514,9 @@ def billing():
                 )
 
                 return redirect(
-                    url_for("billing")
+                    url_for(
+                        "billing"
+                    )
                 )
 
             if quantity > product["quantity"]:
@@ -939,7 +1527,9 @@ def billing():
                 )
 
                 return redirect(
-                    url_for("billing")
+                    url_for(
+                        "billing"
+                    )
                 )
 
             existing_item = None
@@ -948,20 +1538,27 @@ def billing():
 
                 if (
                     item["product_id"]
-                    == int(product_id)
+                    ==
+                    int(product_id)
                 ):
 
                     existing_item = item
+
                     break
 
             if existing_item:
 
                 new_quantity = (
                     existing_item["quantity"]
-                    + quantity
+                    +
+                    quantity
                 )
 
-                if new_quantity > product["quantity"]:
+                if (
+                    new_quantity
+                    >
+                    product["quantity"]
+                ):
 
                     flash(
                         "Not enough stock available.",
@@ -969,7 +1566,9 @@ def billing():
                     )
 
                     return redirect(
-                        url_for("billing")
+                        url_for(
+                            "billing"
+                        )
                     )
 
                 existing_item[
@@ -981,14 +1580,18 @@ def billing():
                 bill_items.append({
 
                     "product_id":
-                        int(product["id"]),
+                        int(
+                            product["id"]
+                        ),
 
                     "name":
                         product["name"],
 
                     "price":
                         float(
-                            product["selling_price"]
+                            product[
+                                "selling_price"
+                            ]
                         ),
 
                     "quantity":
@@ -1002,12 +1605,14 @@ def billing():
             session.modified = True
 
             return redirect(
-                url_for("billing")
+                url_for(
+                    "billing"
+                )
             )
 
-        # -------------------------------------------------
+        # =================================================
         # REMOVE PRODUCT
-        # -------------------------------------------------
+        # =================================================
 
         elif action == "remove":
 
@@ -1043,12 +1648,14 @@ def billing():
                 )
 
             return redirect(
-                url_for("billing")
+                url_for(
+                    "billing"
+                )
             )
 
-        # -------------------------------------------------
+        # =================================================
         # CLEAR BILL
-        # -------------------------------------------------
+        # =================================================
 
         elif action == "clear":
 
@@ -1063,8 +1670,14 @@ def billing():
             )
 
             return redirect(
-                url_for("billing")
+                url_for(
+                    "billing"
+                )
             )
+
+    # =====================================================
+    # GRAND TOTAL
+    # =====================================================
 
     grand_total = 0
 
@@ -1072,7 +1685,8 @@ def billing():
 
         grand_total += (
             item["price"]
-            * item["quantity"]
+            *
+            item["quantity"]
         )
 
     conn = get_db_connection()
@@ -1080,8 +1694,11 @@ def billing():
     products = conn.execute(
         """
         SELECT *
+
         FROM products
+
         WHERE quantity > 0
+
         ORDER BY name
         """
     ).fetchall()
@@ -1089,7 +1706,9 @@ def billing():
     customers = conn.execute(
         """
         SELECT *
+
         FROM customers
+
         ORDER BY name
         """
     ).fetchall()
@@ -1098,17 +1717,22 @@ def billing():
 
     return render_template(
         "billing.html",
+
         products=products,
+
         customers=customers,
+
         bill_items=bill_items,
+
         grand_total=grand_total,
-        selected_customer_id=selected_customer_id
+
+        selected_customer_id=
+            selected_customer_id
     )
 
 
 # =========================================================
 # 12. SAVE BILL
-# NO JAVASCRIPT
 # =========================================================
 
 @app.route(
@@ -1118,7 +1742,10 @@ def billing():
 def save_bill():
 
     if "user_id" not in session:
-        return redirect(url_for("login"))
+
+        return redirect(
+            url_for("login")
+        )
 
     bill_items = session.get(
         "bill_items",
@@ -1137,21 +1764,31 @@ def save_bill():
         )
 
         return redirect(
-            url_for("billing")
+            url_for(
+                "billing"
+            )
         )
 
     conn = get_db_connection()
 
     try:
 
-        customer_name = "Walk-in Customer"
+        customer_name = (
+            "Walk-in Customer"
+        )
+
+        # -------------------------------------------------
+        # CUSTOMER
+        # -------------------------------------------------
 
         if customer_id:
 
             customer = conn.execute(
                 """
                 SELECT *
+
                 FROM customers
+
                 WHERE id = ?
                 """,
                 (customer_id,)
@@ -1159,7 +1796,13 @@ def save_bill():
 
             if customer:
 
-                customer_name = customer["name"]
+                customer_name = (
+                    customer["name"]
+                )
+
+        # -------------------------------------------------
+        # CHECK STOCK AND TOTAL
+        # -------------------------------------------------
 
         grand_total = 0
 
@@ -1168,10 +1811,16 @@ def save_bill():
             product = conn.execute(
                 """
                 SELECT *
+
                 FROM products
+
                 WHERE id = ?
                 """,
-                (item["product_id"],)
+                (
+                    item[
+                        "product_id"
+                    ],
+                )
             ).fetchone()
 
             if product is None:
@@ -1182,7 +1831,8 @@ def save_bill():
 
             if (
                 item["quantity"]
-                > product["quantity"]
+                >
+                product["quantity"]
             ):
 
                 raise Exception(
@@ -1191,43 +1841,66 @@ def save_bill():
                 )
 
             item_total = (
-                product["selling_price"]
-                * item["quantity"]
+                product[
+                    "selling_price"
+                ]
+                *
+                item["quantity"]
             )
 
             grand_total += item_total
+
+        # -------------------------------------------------
+        # CREATE BILL
+        # -------------------------------------------------
 
         cursor = conn.execute(
             """
             INSERT INTO bills
             (
                 customer_name,
+
                 total_amount
             )
+
             VALUES (?, ?)
             """,
             (
                 customer_name,
+
                 grand_total
             )
         )
 
         bill_id = cursor.lastrowid
 
+        # -------------------------------------------------
+        # ADD BILL ITEMS + REDUCE STOCK
+        # -------------------------------------------------
+
         for item in bill_items:
 
             product = conn.execute(
                 """
                 SELECT *
+
                 FROM products
+
                 WHERE id = ?
                 """,
-                (item["product_id"],)
+                (
+                    item[
+                        "product_id"
+                    ],
+                )
             ).fetchone()
 
             item_total = (
-                product["selling_price"]
-                * item["quantity"]
+                product[
+                    "selling_price"
+                ]
+                *
+                item["quantity"]
             )
 
             conn.execute(
@@ -1235,20 +1908,34 @@ def save_bill():
                 INSERT INTO bill_items
                 (
                     bill_id,
+
                     product_id,
+
                     product_name,
+
                     quantity,
+
                     price,
+
                     total
                 )
-                VALUES (?, ?, ?, ?, ?, ?)
+
+                VALUES
+                (?, ?, ?, ?, ?, ?)
                 """,
                 (
                     bill_id,
+
                     product["id"],
+
                     product["name"],
+
                     item["quantity"],
-                    product["selling_price"],
+
+                    product[
+                        "selling_price"
+                    ],
+
                     item_total
                 )
             )
@@ -1263,12 +1950,19 @@ def save_bill():
                 WHERE id = ?
                 """,
                 (
-                    item["quantity"],
+                    item[
+                        "quantity"
+                    ],
+
                     product["id"]
                 )
             )
 
         conn.commit()
+
+        # -------------------------------------------------
+        # CLEAR CURRENT BILL
+        # -------------------------------------------------
 
         session.pop(
             "bill_items",
@@ -1302,7 +1996,9 @@ def save_bill():
         )
 
         return redirect(
-            url_for("billing")
+            url_for(
+                "billing"
+            )
         )
 
     finally:
@@ -1318,15 +2014,21 @@ def save_bill():
 def bill_history():
 
     if "user_id" not in session:
-        return redirect(url_for("login"))
+
+        return redirect(
+            url_for("login")
+        )
 
     conn = get_db_connection()
 
     bills = conn.execute(
         """
         SELECT *
+
         FROM bills
-        ORDER BY created_at DESC
+
+        ORDER BY
+            created_at DESC
         """
     ).fetchall()
 
@@ -1348,27 +2050,32 @@ def bill_history():
 def view_bill(bill_id):
 
     if "user_id" not in session:
-        return redirect(url_for("login"))
+
+        return redirect(
+            url_for("login")
+        )
 
     conn = get_db_connection()
 
     bill = conn.execute(
         """
         SELECT *
+
         FROM bills
+
         WHERE id = ?
         """,
         (bill_id,)
     ).fetchone()
 
-    
-
-    # Correct the query using the bill ID
     bill_items = conn.execute(
         """
         SELECT *
+
         FROM bill_items
+
         WHERE bill_id = ?
+
         ORDER BY id
         """,
         (bill_id,)
@@ -1384,12 +2091,16 @@ def view_bill(bill_id):
         )
 
         return redirect(
-            url_for("bill_history")
+            url_for(
+                "bill_history"
+            )
         )
 
     return render_template(
         "view_bill.html",
+
         bill=bill,
+
         bill_items=bill_items
     )
 
@@ -1402,7 +2113,10 @@ def view_bill(bill_id):
 def customers():
 
     if "user_id" not in session:
-        return redirect(url_for("login"))
+
+        return redirect(
+            url_for("login")
+        )
 
     search = request.args.get(
         "search",
@@ -1416,11 +2130,15 @@ def customers():
         customers = conn.execute(
             """
             SELECT *
+
             FROM customers
 
-            WHERE name LIKE ?
-               OR phone LIKE ?
-               OR email LIKE ?
+            WHERE
+                name LIKE ?
+
+                OR phone LIKE ?
+
+                OR email LIKE ?
 
             ORDER BY name
             """,
@@ -1438,7 +2156,9 @@ def customers():
         customers = conn.execute(
             """
             SELECT *
+
             FROM customers
+
             ORDER BY name
             """
         ).fetchall()
@@ -1447,7 +2167,9 @@ def customers():
 
     return render_template(
         "customers.html",
+
         customers=customers,
+
         search=search
     )
 
@@ -1463,7 +2185,10 @@ def customers():
 def add_customer():
 
     if "user_id" not in session:
-        return redirect(url_for("login"))
+
+        return redirect(
+            url_for("login")
+        )
 
     if request.method == "POST":
 
@@ -1495,7 +2220,9 @@ def add_customer():
             )
 
             return redirect(
-                url_for("add_customer")
+                url_for(
+                    "add_customer"
+                )
             )
 
         conn = get_db_connection()
@@ -1505,21 +2232,29 @@ def add_customer():
             INSERT INTO customers
             (
                 name,
+
                 phone,
+
                 email,
+
                 address
             )
+
             VALUES (?, ?, ?, ?)
             """,
             (
                 name,
+
                 phone,
+
                 email,
+
                 address
             )
         )
 
         conn.commit()
+
         conn.close()
 
         flash(
@@ -1528,7 +2263,9 @@ def add_customer():
         )
 
         return redirect(
-            url_for("customers")
+            url_for(
+                "customers"
+            )
         )
 
     return render_template(
@@ -1546,14 +2283,19 @@ def add_customer():
 def edit_customer(customer_id):
 
     if "user_id" not in session:
-        return redirect(url_for("login"))
+
+        return redirect(
+            url_for("login")
+        )
 
     conn = get_db_connection()
 
     customer = conn.execute(
         """
         SELECT *
+
         FROM customers
+
         WHERE id = ?
         """,
         (customer_id,)
@@ -1569,11 +2311,14 @@ def edit_customer(customer_id):
         )
 
         return redirect(
-            url_for("customers")
+            url_for(
+                "customers"
+            )
         )
 
     return render_template(
         "edit_customer.html",
+
         customer=customer
     )
 
@@ -1589,7 +2334,10 @@ def edit_customer(customer_id):
 def update_customer(customer_id):
 
     if "user_id" not in session:
-        return redirect(url_for("login"))
+
+        return redirect(
+            url_for("login")
+        )
 
     name = request.form.get(
         "name",
@@ -1633,22 +2381,30 @@ def update_customer(customer_id):
 
         SET
             name = ?,
+
             phone = ?,
+
             email = ?,
+
             address = ?
 
         WHERE id = ?
         """,
         (
             name,
+
             phone,
+
             email,
+
             address,
+
             customer_id
         )
     )
 
     conn.commit()
+
     conn.close()
 
     flash(
@@ -1657,7 +2413,9 @@ def update_customer(customer_id):
     )
 
     return redirect(
-        url_for("customers")
+        url_for(
+            "customers"
+        )
     )
 
 
@@ -1671,14 +2429,19 @@ def update_customer(customer_id):
 def customer_history(customer_id):
 
     if "user_id" not in session:
-        return redirect(url_for("login"))
+
+        return redirect(
+            url_for("login")
+        )
 
     conn = get_db_connection()
 
     customer = conn.execute(
         """
         SELECT *
+
         FROM customers
+
         WHERE id = ?
         """,
         (customer_id,)
@@ -1694,17 +2457,25 @@ def customer_history(customer_id):
         )
 
         return redirect(
-            url_for("customers")
+            url_for(
+                "customers"
+            )
         )
 
     bills = conn.execute(
         """
         SELECT *
+
         FROM bills
+
         WHERE customer_name = ?
-        ORDER BY created_at DESC
+
+        ORDER BY
+            created_at DESC
         """,
-        (customer["name"],)
+        (
+            customer["name"],
+        )
     ).fetchall()
 
     total_purchase = 0
@@ -1712,16 +2483,23 @@ def customer_history(customer_id):
     for bill in bills:
 
         total_purchase += (
-            bill["total_amount"] or 0
+            bill[
+                "total_amount"
+            ]
+            or 0
         )
 
     conn.close()
 
     return render_template(
         "customer_history.html",
+
         customer=customer,
+
         bills=bills,
-        total_purchase=total_purchase
+
+        total_purchase=
+            total_purchase
     )
 
 
@@ -1735,19 +2513,24 @@ def customer_history(customer_id):
 def delete_customer(customer_id):
 
     if "user_id" not in session:
-        return redirect(url_for("login"))
+
+        return redirect(
+            url_for("login")
+        )
 
     conn = get_db_connection()
 
     conn.execute(
         """
         DELETE FROM customers
+
         WHERE id = ?
         """,
         (customer_id,)
     )
 
     conn.commit()
+
     conn.close()
 
     flash(
@@ -1756,7 +2539,9 @@ def delete_customer(customer_id):
     )
 
     return redirect(
-        url_for("customers")
+        url_for(
+            "customers"
+        )
     )
 
 
@@ -1770,7 +2555,9 @@ def logout():
     session.clear()
 
     return redirect(
-        url_for("login")
+        url_for(
+            "login"
+        )
     )
 
 
@@ -1779,4 +2566,17 @@ def logout():
 # =========================================================
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)), debug=False)
+
+    app.run(
+
+        host="0.0.0.0",
+
+        port=int(
+            os.environ.get(
+                "PORT",
+                5000
+            )
+        ),
+
+        debug=False
+    )
